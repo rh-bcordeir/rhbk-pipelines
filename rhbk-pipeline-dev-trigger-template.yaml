@@ -1,0 +1,50 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: rhbk-pipeline-dev-trigger-template
+  namespace: rhbk-pipeline
+spec:
+  params:
+    - name: image_hash_commit
+    - name: environment
+    - name: branch
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1beta1
+      kind: PipelineRun
+      metadata:
+        generateName: rhbk-pipeline-dev-run-
+      spec:
+        params:
+          - name: IMAGE_HASH_COMMIT
+            value: $(tt.params.image_hash_commit)
+          - name: ENVIRONMENT
+            value: $(tt.params.environment)
+          - name: IMAGE_GIT_BRANCH
+            value: $(tt.params.branch)
+        pipelineRef:
+          name: rhbk-pipeline-dev
+        timeouts:
+          pipeline: 1h0m0s
+        workspaces:
+          - name: gitops-source
+            volumeClaimTemplate:
+              spec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: 1Gi
+          - name: image-source
+            volumeClaimTemplate:
+              spec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: 1Gi
+          - name: dockerconfig
+            secret:
+              secretName: docker-all-registries-secret
+          - name: empty-dir
+            emptyDir: {}
+            

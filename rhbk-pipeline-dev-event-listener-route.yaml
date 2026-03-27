@@ -1,0 +1,20 @@
+kind: Route
+apiVersion: route.openshift.io/v1
+metadata:
+  name: rhbk-pipeline-dev-event-listener-route
+  namespace: rhbk-pipeline
+  labels:
+    app.kubernetes.io/managed-by: EventListener
+    app.kubernetes.io/part-of: Triggers
+    eventlistener: rhbk-pipeline-dev-event-listener
+spec:
+  host: rhbk-pipeline-dev.apps.cluster-zclvq.zclvq.sandbox3074.opentlc.com
+  to:
+    kind: Service
+    name: el-rhbk-pipeline-dev-event-listener
+    weight: 100
+  port:
+    targetPort: http-listener
+  tls:
+    termination: edge
+  wildcardPolicy: None

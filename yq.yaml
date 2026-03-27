@@ -1,0 +1,54 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  labels:
+    app.kubernetes.io/version: '0.4'
+  name: yq
+  namespace: rhbk-pipeline
+spec:
+  description: This task can be used to replace fields in YAML files. For example for altering helm charts on GitOps repos.
+  params:
+    - default: ''
+      description: The yq script to execute. Can be multiple lines for complex tasks.
+      name: SCRIPT
+      type: string
+    - default: 'cgr.dev/chainguard/git:root-2.39@sha256:7759f87050dd8bacabe61354d75ccd7f864d6b6f8ec42697db7159eccd491139'
+      description: The yq image to use.
+      name: image
+      type: string
+    - default: []
+      description: '(deprecated, use SCRIPT instead) A list of files to execute the expression on. Needs to be relative to the source workspace.'
+      name: files
+      type: array
+    - default: ''
+      description: '(deprecated, use SCRIPT instead) The yq expression to apply. Can be used to replace yaml fields.'
+      name: expression
+      type: string
+  results:
+    - description: The result from your yq command. You can write to it using `$(results.yq.path)`
+      name: yq
+      type: string
+  steps:
+    - args:
+        - '$(params.files[*])'
+      computeResources: {}
+      image: $(params.image)
+      name: yq-script
+      script: |
+        /usr/bin/env sh
+        set -e
+
+        # For backwards compatibility with previous versions
+        if [ "$(params.SCRIPT)" = "" ]; then
+          for var in "$@"
+          do
+              /usr/bin/yq eval -i "$(params.expression)" "$var"
+          done
+          exit $?
+        fi
+
+        $(params.SCRIPT)
+      workingDir: $(workspaces.source.path)
+  workspaces:
+    - description: A workspace that contains the file which needs to be altered.
+      name: source

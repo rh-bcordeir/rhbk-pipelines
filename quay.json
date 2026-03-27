@@ -1,0 +1,8 @@
+{
+  "auths": {
+    "quay.io": {
+      "auth": "xx",
+      "email": ""
+    }
+  }
+}

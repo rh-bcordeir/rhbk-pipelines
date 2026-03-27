@@ -1,0 +1,261 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: rhbk-pipeline-dev
+  namespace: rhbk-pipeline
+spec:
+  params:
+    - default: 'https://github.com/rh-bcordeir/rhbk-gitops'
+      name: GITOPS_GIT_URL
+      type: string
+    - default: 'https://github.com/rh-bcordeir/rhbk-images'
+      name: IMAGE_GIT_URL
+      type: string
+    - default: quay.io/rh-ee-bcordeir/rhbk
+      name: IMAGE_QUAY_URL
+      type: string
+    - name: ENVIRONMENT
+      type: string
+    - name: IMAGE_HASH_COMMIT
+      type: string
+    - name: IMAGE_GIT_BRANCH
+      type: string
+    - default: 'quay.io/rh-ee-bcordeir/yq:latest'
+      name: YQ_IMAGE
+      type: string
+    - default: 'quay.io/rh-ee-bcordeir/git:latest'
+      name: GIT_IMAGE
+      type: string
+  tasks:
+    - name: clone-image-repo
+      params:
+        - name: URL
+          value: $(params.IMAGE_GIT_URL)
+        - name: REVISION
+          value: $(params.IMAGE_GIT_BRANCH)
+        - name: refspec
+          value: ''
+        - name: submodules
+          value: 'true'
+        - name: depth
+          value: '1'
+        - name: sslVerify
+          value: 'true'
+        - name: crtFileName
+          value: ca-bundle.crt
+        - name: subdirectory
+          value: ''
+        - name: sparseCheckoutDirectories
+          value: ''
+        - name: deleteExisting
+          value: 'true'
+        - name: httpProxy
+          value: ''
+        - name: httpsProxy
+          value: ''
+        - name: noProxy
+          value: ''
+        - name: verbose
+          value: 'true'
+        - name: gitInitImage
+          value: 'registry.redhat.io/openshift-pipelines/pipelines-git-init-rhel8@sha256:f5206d183e4bdaa90800f349c6cd6a5ee62741dd944fa34e08c44ec0c125869d'
+        - name: userHome
+          value: /home/git
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines 
+      workspaces:
+        - name: output
+          workspace: image-source
+    - name: build-and-push-image
+      params:
+        - name: IMAGE
+          value: '$(params.IMAGE_QUAY_URL):$(params.ENVIRONMENT)'
+        - name: BUILDER_IMAGE
+          value: 'registry.redhat.io/rhel8/buildah@sha256:aac6629389db17e99894c5bee0da01d4c8065d11d8c6f6e1602f9484290baa70'
+        - name: STORAGE_DRIVER
+          value: vfs
+        - name: DOCKERFILE
+          value: ./Dockerfile
+        - name: CONTEXT
+          value: .
+        - name: TLSVERIFY
+          value: 'true'
+        - name: FORMAT
+          value: oci
+        - name: BUILD_EXTRA_ARGS
+          value: ''
+        - name: PUSH_EXTRA_ARGS
+          value: ''
+        - name: SKIP_PUSH
+          value: 'false'
+      runAfter:
+        - clone-image-repo
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: buildah
+          - name: namespace
+            value: openshift-pipelines 
+      workspaces:
+        - name: source
+          workspace: image-source
+        - name: dockerconfig
+          workspace: dockerconfig
+    - name: create-env-tag
+      params:
+        - name: SOURCE_IMAGE_URL
+          value: 'docker://$(params.IMAGE_QUAY_URL):$(params.ENVIRONMENT)'
+        - name: DESTINATION_IMAGE_URL
+          value: 'docker://$(params.IMAGE_QUAY_URL):$(params.ENVIRONMENT)-$(params.IMAGE_HASH_COMMIT)'
+        - name: SRC_TLS_VERIFY
+          value: 'false'
+        - name: DEST_TLS_VERIFY
+          value: 'false'
+      runAfter:
+        - build-and-push-image
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: skopeo-copy
+          - name: namespace
+            value: openshift-pipelines 
+      workspaces:
+        - name: images_url
+          workspace: empty-dir
+    - name: clone-gitops-repo
+      params:
+        - name: URL
+          value: $(params.GITOPS_GIT_URL)
+        - name: REVISION
+          value: master
+        - name: refspec
+          value: ''
+        - name: submodules
+          value: 'true'
+        - name: depth
+          value: '1'
+        - name: sslVerify
+          value: 'true'
+        - name: crtFileName
+          value: ca-bundle.crt
+        - name: subdirectory
+          value: ''
+        - name: sparseCheckoutDirectories
+          value: ''
+        - name: deleteExisting
+          value: 'true'
+        - name: httpProxy
+          value: ''
+        - name: httpsProxy
+          value: ''
+        - name: noProxy
+          value: ''
+        - name: verbose
+          value: 'true'
+        - name: gitInitImage
+          value: 'registry.redhat.io/openshift-pipelines/pipelines-git-init-rhel8@sha256:f5206d183e4bdaa90800f349c6cd6a5ee62741dd944fa34e08c44ec0c125869d'
+        - name: userHome
+          value: /home/git
+      runAfter:
+        - create-env-tag
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines 
+      workspaces:
+        - name: output
+          workspace: gitops-source
+    - name: patch-values-file
+      params:
+        - name: SCRIPT
+          value: |-
+            pwd
+            ls -la
+            echo Patching repository: $(params.GITOPS_GIT_URL) echo new image: $(params.IMAGE_QUAY_URL):$(params.ENVIRONMENT)-$(params.IMAGE_HASH_COMMIT)
+            echo ---------------------------------------
+            echo Old state
+            cat values/$(params.ENVIRONMENT).yaml
+            echo ---------------------------------------
+            yq e -i '.image =  "$(params.IMAGE_QUAY_URL):$(params.ENVIRONMENT)-$(params.IMAGE_HASH_COMMIT)"' values/$(params.ENVIRONMENT).yaml
+            echo New state
+            cat values/$(params.ENVIRONMENT).yaml
+        - name: image
+          value: $(params.YQ_IMAGE)
+        - name: files
+          value: []
+        - name: expression
+          value: ''
+      runAfter:
+        - clone-gitops-repo
+      taskRef:
+        kind: Task
+        name: yq
+      workspaces:
+        - name: source
+          workspace: gitops-source
+    - name: push-to-gitops-repo
+      params:
+        - name: BASE_IMAGE
+          value: $(params.GIT_IMAGE)
+        - name: DELETE_EXISTING
+          value: false
+        - name: GIT_USER_NAME
+          value: rh-bcordeir
+        - name: GIT_USER_EMAIL
+          value: bcordeir@redhat.com
+        - name: GIT_SCRIPT
+          value: |-
+            echo "TESTE"
+            echo $PARAMS_GIT_USER_NAME 
+            echo $PARAMS_GIT_USER_EMAIL
+            ls -l
+            git config --global user.name $PARAMS_GIT_USER_NAME
+            git config --global user.email $PARAMS_GIT_USER_EMAIL
+            git config --global --add safe.directory /workspace/source
+            git fetch --depth 1 origin master
+            git checkout master
+            git branch -v
+            git add .
+            git commit -m "[rhbk-pipeline-dev] Image Update"
+            git push origin master
+        - name: USER_HOME
+          value: /root
+        - name: VERBOSE
+          value: 'true'
+      runAfter:
+        - patch-values-file
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-cli
+          - name: namespace
+            value: openshift-pipelines 
+      workspaces:
+        - name: source
+          workspace: gitops-source
+  workspaces:
+    - name: gitops-source
+    - name: image-source
+    - name: dockerconfig
+    - name: empty-dir

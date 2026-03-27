@@ -1,0 +1,36 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: rhbk-pipeline-dev-event-listener
+  namespace: rhbk-pipeline
+spec:
+  namespaceSelector: {}
+  resources: {}
+  serviceAccountName: pipeline
+  triggers:
+    - name: rhbk-pipeline-dev-trigger
+      bindings:
+        - ref: rhbk-pipeline-binding
+      interceptors:
+        - name: get environment
+          ref:
+            kind: ClusterInterceptor
+            name: cel
+          params:
+            - name: overlays
+              value:
+                - expression: "body.ref.split('/')[2] == 'master' ? 'prd' : (body.ref.split('/')[2] == 'hml' ? 'hml' : 'dev')"
+                  key: environment
+                - expression: "body.ref.split('/')[2]"
+                  key: branch
+                - expression: "body.head_commit.id"
+                  key: image_hash_commit
+        - name: CEL filter
+          ref:
+            kind: ClusterInterceptor
+            name: cel
+          params:
+            - name: filter
+              value: "body.ref.split('/')[2] == 'dev'"
+      template:
+        ref: rhbk-pipeline-dev-trigger-template

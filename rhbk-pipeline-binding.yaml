@@ -1,0 +1,13 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: rhbk-pipeline-binding
+  namespace: rhbk-pipeline
+spec:
+  params:
+    - name: environment
+      value: $(extensions.environment)
+    - name: branch
+      value: $(extensions.branch)
+    - name: image_hash_commit
+      value: $(extensions.image_hash_commit)
