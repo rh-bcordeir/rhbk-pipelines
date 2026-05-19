@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rhbk-operator
+  namespace: openshift-gitops
+  annotations:
+    # sincroniza antes da instância Keycloak (operator precisa existir primeiro)
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: 'https://github.com/rh-bcordeir/rhbk-gitops'
+    targetRevision: master
+    path: .
+    helm:
+      releaseName: rhbk-operator
+      valueFiles:
+        - values/dev-operator.yaml
+  destination:
+    server: 'https://kubernetes.default.svc'
+    namespace: rhbk-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

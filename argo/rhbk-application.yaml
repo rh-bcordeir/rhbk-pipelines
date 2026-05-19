@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rhbk
+  namespace: openshift-gitops
+  annotations:
+    # sincroniza depois do operator (a CRD Keycloak precisa existir antes)
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: 'https://github.com/rh-bcordeir/rhbk-gitops'
+    targetRevision: master
+    path: .
+    helm:
+      releaseName: rhbk
+      valueFiles:
+        - values/dev.yaml
+  destination:
+    server: 'https://kubernetes.default.svc'
+    namespace: rhbk-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # a CRD Keycloak só existe após o operator instalar o CSV;
+      # evita falha de dry-run enquanto o operator ainda não subiu
+      - SkipDryRunOnMissingResource=true
+      - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m

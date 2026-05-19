@@ -1,0 +1,31 @@
+# Permite que a service account do Argo CD defina spec.host (host customizado)
+# em Routes dentro do namespace rhbk-dev. Sem isso, a Application falha com:
+#   "you do not have permission to set the host field of the route"
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-route-custom-host
+  namespace: rhbk-dev
+rules:
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes/custom-host
+    verbs:
+      - create
+      - update
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-route-custom-host
+  namespace: rhbk-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-route-custom-host
+subjects:
+  - kind: ServiceAccount
+    name: openshift-gitops-argocd-application-controller
+    namespace: openshift-gitops

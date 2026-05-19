@@ -107,7 +107,7 @@ registry. Depois crie o secret:
 
 ```bash
 oc create secret generic docker-all-registries-secret \
-  --from-file=config.json=combined.json \
+  --from-file=.dockerconfigjson=combined.json \
   --type=kubernetes.io/dockerconfigjson \
   -n rhbk-pipeline
 ```
@@ -222,14 +222,37 @@ No repositório `rhbk-images` → **Settings → Webhooks → Add webhook**:
 
 ### 12. Criar as Applications no Argo CD
 
-No `rhbk-gitops`, configure duas Applications apontando para o cluster:
+Os manifestos das duas Applications estão na pasta [argo/](argo/):
 
-1. **Operator do RHBK** — instala o `rhbk-operator` (Subscription/OperatorGroup
-   no namespace de destino, ex.: `rhbk-operator`).
-2. **Instância Keycloak** — cria o CR `Keycloak`, consumindo o `values/<env>.yaml`
-   cujo campo `image` é atualizado pela pipeline.
+- [argo/rhbk-operator-application.yaml](argo/rhbk-operator-application.yaml) —
+  instala o `rhbk-operator` (Namespace + OperatorGroup + Subscription).
+  Usa `values/dev-operator.yaml` (`deployOperator: true`). `sync-wave: 0`.
+- [argo/rhbk-application.yaml](argo/rhbk-application.yaml) — cria o CR `Keycloak`
+  + Service + Route. Usa `values/dev.yaml` (`deployOperator: false`), cujo campo
+  `image` é atualizado pela pipeline. `sync-wave: 1`.
 
-Aponte o Argo para a branch `master` do `rhbk-gitops` (a pipeline faz push nela).
+Ambas usam o mesmo chart Helm na raiz do `rhbk-gitops` (branch `master`) e
+selecionam operator vs. instância pelo flag `deployOperator` no values file.
+
+O template da Route no `rhbk-gitops` define `spec.host` explicitamente, o que
+exige uma permissão extra (`routes/custom-host`) para a service account do Argo.
+Aplique o RBAC **antes** das Applications:
+
+```bash
+oc apply -f argo/argocd-route-custom-host-rbac.yaml
+oc apply -f argo/rhbk-operator-application.yaml
+oc apply -f argo/rhbk-application.yaml
+```
+
+> Sem o RBAC, o sync da Application `rhbk` falha com:
+> `you do not have permission to set the host field of the route`.
+
+> A Application `rhbk` usa `SkipDryRunOnMissingResource=true` porque a CRD
+> `Keycloak` só passa a existir depois que o operator instala o CSV — sem isso o
+> primeiro sync falharia no dry-run. O `retry` cobre a janela até o operator subir.
+>
+> Revise antes de aplicar: `repoURL` (seu fork do `rhbk-gitops`), o namespace de
+> destino (`rhbk-dev`) e, se necessário, o `project` do Argo.
 
 ---
 
